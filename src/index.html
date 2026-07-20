@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XIAO ESP32-S3 Camera</title>
+<style>
+:root{--bg:#0f1115;--card:#1a1e27;--fg:#e8eaf0;--mut:#8b93a7;--acc:#00c8ff;--line:#2a3040}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:12px 14px 40px}
+header{display:flex;justify-content:space-between;align-items:center;padding:6px 2px 14px;gap:10px}
+h1{font-size:1.15rem;white-space:nowrap}
+#net{font-size:.75rem;color:var(--mut);text-align:right;line-height:1.4;overflow-wrap:anywhere}
+nav{display:flex;gap:8px;margin-bottom:14px}
+nav button{flex:1;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--mut);font-size:1rem;cursor:pointer}
+nav button.on{color:var(--fg);border-color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.card h2{font-size:.8rem;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}
+#stream{width:100%;border-radius:12px;background:#000;display:block;aspect-ratio:4/3;object-fit:contain}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.modes button{padding:12px 4px;border-radius:12px;border:1px solid var(--line);background:#232838;color:var(--fg);font-size:.9rem;cursor:pointer}
+.modes button.on{border-color:var(--acc);background:#0a3342}
+label.sl{display:block;font-size:.85rem;color:var(--mut);margin:10px 0 4px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.row{display:flex;gap:8px;align-items:center;margin-top:8px}
+input[type=text],input[type=password]{flex:1;min-width:0;padding:11px;border-radius:10px;border:1px solid var(--line);background:#12151d;color:var(--fg);font-size:1rem}
+.btn{padding:11px 16px;border-radius:10px;border:none;background:var(--acc);color:#00222e;font-weight:600;font-size:.95rem;cursor:pointer}
+.btn.ghost{background:#232838;color:var(--fg)}
+.btn.danger{background:#3a1d24;color:#ff7a8a}
+.btn.wide{width:100%}
+#nets{margin:10px 0 0;max-height:230px;overflow-y:auto}
+#nets div{display:flex;justify-content:space-between;gap:8px;padding:10px;border-radius:10px;cursor:pointer;border:1px solid transparent}
+#nets div:hover{background:#232838}
+#nets div.sel{border-color:var(--acc)}
+#nets small{color:var(--mut);flex:none}
+.note{font-size:.8rem;color:var(--mut);margin-top:8px;line-height:1.45}
+.note.warn{color:#ff9a7a}
+hr{border:none;border-top:1px solid var(--line);margin:14px 0}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#2b3247;color:var(--fg);padding:10px 18px;border-radius:12px;font-size:.9rem;opacity:0;transition:.25s;pointer-events:none;max-width:90vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header><h1>📷 XIAO S3 Camera</h1><div id="net">connecting…</div></header>
+
+<nav>
+ <button id="tabC" class="on" onclick="tab('C')">Control</button>
+ <button id="tabS" onclick="tab('S')">Settings</button>
+</nav>
+
+<section id="pageC">
+ <div class="card"><h2>Live view</h2>
+  <img id="stream" alt="camera stream">
+  <p class="note" id="camNote">connecting…</p>
+ </div>
+ <div class="card"><h2>Resolution</h2>
+  <div class="modes" id="framesizes"></div>
+ </div>
+ <div class="card"><h2>JPEG quality</h2>
+  <label class="sl">Quality <b id="qv"></b> — lower is sharper &amp; larger, higher is smaller &amp; faster</label>
+  <input type="range" id="quality" min="4" max="63">
+ </div>
+</section>
+
+<section id="pageS" hidden>
+ <div class="card"><h2>Wi-Fi network</h2>
+  <div class="note" id="wifiInfo" style="margin:0 0 10px">…</div>
+  <button class="btn ghost wide" id="scanBtn" onclick="scan()">📡 Scan for networks</button>
+  <div id="nets"></div>
+  <div class="row"><input type="text" id="ssid" placeholder="Network name (SSID)"></div>
+  <div class="row">
+   <input type="password" id="pass" placeholder="Password (blank if open)">
+   <button class="btn" onclick="connect()">Connect</button>
+  </div>
+  <hr>
+  <button class="btn danger wide" onclick="forget()">Forget saved Wi-Fi (back to hotspot)</button>
+ </div>
+
+ <div class="card"><h2>Persistence</h2>
+  <button class="btn wide" onclick="save()">💾 Save current settings to flash</button>
+  <p class="note">Saves resolution and JPEG quality so they survive a reboot or
+  power loss. Wi-Fi credentials are saved automatically when you press Connect.</p>
+ </div>
+
+ <div class="card"><h2>Addresses</h2>
+  <p class="note">
+   This page is always reachable at <b>http://originsesp.local/</b> (mDNS).<br>
+   In hotspot mode you can also use <b>http://originsesp.com/</b> or
+   <b>http://192.168.4.1/</b>.
+  </p>
+ </div>
+</section>
+
+<div id="toast"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const api=p=>fetch(p).then(r=>r.text());
+let tT;const toast=m=>{$('toast').textContent=m;$('toast').classList.add('show');
+ clearTimeout(tT);tT=setTimeout(()=>$('toast').classList.remove('show'),2200)};
+const deb=(f,ms)=>{let h;return(...a)=>{clearTimeout(h);h=setTimeout(()=>f(...a),ms)}};
+/* leading-edge throttle: fires immediately, then at most every ms while
+   dragging (trailing call keeps the final value) — no perceptible lag */
+const thr=(f,ms)=>{let last=0,h,pa;return(...a)=>{pa=a;const n=Date.now(),d=n-last;
+ if(d>=ms){last=n;f(...pa)}else{clearTimeout(h);h=setTimeout(()=>{last=Date.now();f(...pa)},ms-d)}}};
+
+function tab(x){
+ $('pageC').hidden=x!='C';$('pageS').hidden=x!='S';
+ $('tabC').classList.toggle('on',x=='C');$('tabS').classList.toggle('on',x=='S');
+}
+
+/* ---- resolutions -------------------------------------------------------- */
+const FRAMESIZES=[['qqvga','160×120'],['qvga','320×240'],['cif','400×296'],
+ ['vga','640×480'],['svga','800×600'],['xga','1024×768'],['sxga','1280×1024'],['uxga','1600×1200']];
+FRAMESIZES.forEach(([v,l])=>{const b=document.createElement('button');b.id='fs_'+v;
+ b.textContent=l;b.onclick=()=>api('/camconfig?framesize='+v).then(()=>{markFramesize(v);toast('Resolution: '+l)});
+ $('framesizes').appendChild(b)});
+function markFramesize(v){FRAMESIZES.forEach(([x])=>$('fs_'+x).classList.toggle('on',x==v))}
+
+/* ---- quality ------------------------------------------------------------ */
+const sendCfg=thr(q=>api('/camconfig?'+q),120);
+$('quality').oninput=e=>{$('qv').textContent=e.target.value;sendCfg('quality='+e.target.value)};
+
+/* ---- Wi-Fi settings ------------------------------------------------------ */
+let AP='Origins_ESP32';
+function scan(){
+ $('scanBtn').textContent='Scanning… (a few seconds)';
+ fetch('/scan').then(r=>r.json()).then(nets=>{
+  const el=$('nets');el.innerHTML='';
+  if(!nets.length)toast('No networks found');
+  nets.forEach(n=>{
+   const d=document.createElement('div');
+   const s=document.createElement('span');s.textContent=(n.sec?'🔒 ':'📶 ')+n.ssid;
+   const r=document.createElement('small');r.textContent=n.rssi+' dBm';
+   d.append(s,r);
+   d.onclick=()=>{[...el.children].forEach(c=>c.classList.remove('sel'));
+    d.classList.add('sel');$('ssid').value=n.ssid;$('pass').focus()};
+   el.appendChild(d);
+  });
+ }).catch(()=>toast('Scan failed — try again'))
+  .finally(()=>$('scanBtn').textContent='📡 Scan for networks');
+}
+function connect(){
+ const s=$('ssid').value.trim();
+ if(!s)return toast('Pick or type a network first');
+ api('/connect?ssid='+encodeURIComponent(s)+'&pass='+encodeURIComponent($('pass').value))
+  .then(m=>{toast(m);
+   alert('Credentials saved — the board is rebooting to join "'+s+'".\n\n'+
+    'Then open http://originsesp.local/ (or the IP it gets on that network).\n'+
+    'If joining fails, it falls back to the hotspot "'+AP+'" at http://192.168.4.1/.');})
+  .catch(()=>toast('Board is rebooting…'));
+}
+function forget(){
+ if(confirm('Forget the saved Wi-Fi and reboot into hotspot mode?'))
+  api('/forget').then(m=>toast(m)).catch(()=>toast('Board is rebooting…'));
+}
+function save(){api('/save').then(()=>toast('Saved to flash ✓'))}
+
+/* ---- live status --------------------------------------------------------- */
+let streamStarted=false;
+function refresh(){
+ fetch('/status').then(r=>r.json()).then(s=>{
+  AP=s.ap;
+  $('net').innerHTML=(s.net=='STA'?'📶 '+s.ssid:'📡 hotspot '+s.ap)+'<br>http://'+s.ip+'/ · '+s.mdns;
+  $('wifiInfo').textContent=s.net=='STA'
+   ?('Connected to “'+s.ssid+'” — IP '+s.ip)
+   :('Hotspot mode (“'+s.ap+'”, IP '+s.ip+') — saved network: '+(s.ssid||'none'));
+  markFramesize(s.framesize);
+  const a=document.activeElement;
+  if(!a||a.type!='range'){$('quality').value=s.quality;$('qv').textContent=s.quality}
+  if(s.cam_ok){
+   $('camNote').textContent='live · '+s.framesize.toUpperCase()+' · quality '+s.quality;
+   $('camNote').classList.remove('warn');
+   if(!streamStarted){
+    $('stream').src='http://'+location.hostname+':81/stream';
+    streamStarted=true;
+   }
+  }else{
+   $('camNote').textContent='⚠ camera not detected — check the ribbon cable';
+   $('camNote').classList.add('warn');
+  }
+ }).catch(()=>{$('net').textContent='board unreachable…'});
+}
+refresh();setInterval(refresh,4000);
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# Project defaults for the Seeed XIAO ESP32-S3 Sense (camera add-on).
+# Applied when sdkconfig is first generated; edit via `idf.py menuconfig`.
+
+CONFIG_IDF_TARGET="esp32s3"
+
+# 8 MB flash on the XIAO ESP32-S3 module.
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+
+# The ESP32-S3R8 module has 8 MB of PSRAM in the same package, wired for
+# Octal (not Quad) SPI. The camera driver needs this for its frame buffers —
+# JPEG frames at anything past QVGA don't fit in internal RAM.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+# Route console (logs + monitor) to the native USB port (USB-Serial/JTAG),
+# so `./monitor.sh` works over the same USB-C cable used for flashing.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Roomy app partition (Wi-Fi + camera code is large); see partitions.csv.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

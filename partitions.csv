@@ -1,0 +1,6 @@
+# Custom partition table for the XIAO ESP32-S3 (8 MB flash).
+# A single 6 MB app partition leaves plenty of room for the Wi-Fi + camera image.
+# Name,     Type, SubType, Offset,   Size
+nvs,        data, nvs,     ,         0x6000
+phy_init,   data, phy,     ,         0x1000
+factory,    app,  factory, ,         0x600000

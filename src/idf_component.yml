@@ -1,0 +1,4 @@
+# Managed dependencies, fetched automatically on the first build.
+dependencies:
+  espressif/esp32-camera: "^2.0.4"  # OV2640/OV3660/OV5640 camera driver + JPEG
+  espressif/mdns: "^1.2.0"          # http://originsesp.local name resolution
