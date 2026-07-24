@@ -90,6 +90,7 @@ either way — only the stream is affected.
 | ----- | ------- |
 | `/` | HTML control page |
 | `/stream` | MJPEG live video (port 81, not 80 — see above) |
+| `/capture` | one still JPEG frame (for scripts — see Image transfer below) |
 | `/camconfig?framesize=&quality=` | change resolution (`qqvga`..`uxga`) / JPEG quality (4-63) |
 | `/save` | persist current camera settings to NVS |
 | `/scan` | JSON list of nearby Wi-Fi networks |
@@ -111,6 +112,49 @@ python python/cam.py --host 192.168.1.42 save
 ```
 
 Set `ESP_CAM_HOST` to avoid typing `--host` each time.
+
+## Image transfer
+
+[`python/send_image.py`](python/send_image.py) and
+[`python/receive_image.py`](python/receive_image.py) are a minimal pair for
+relaying the camera's **live video** to another machine by IP address —
+handy for a pipeline that wants a plain socket feed rather than a
+browser-viewable stream. The receiver shows the video in a live window as
+it arrives.
+
+Install OpenCV once, on the receiving machine (the only third-party
+dependency in either script — everything else is standard library):
+
+```bash
+pip install opencv-python
+```
+
+Run the receiver on the destination machine first, and leave it running:
+
+```bash
+python python/receive_image.py                      # live window, 0.0.0.0:5001
+python python/receive_image.py --out ./received      # also save every frame
+python python/receive_image.py --no-show             # headless: save/log only
+```
+
+Then, anywhere that can reach the camera, start relaying:
+
+```bash
+python python/send_image.py --dest 10.0.0.5                       # live video, Ctrl-C to stop
+python python/send_image.py --cam-host 192.168.1.42 --dest 10.0.0.5
+python python/send_image.py --dest 10.0.0.5 --once                # just one still frame
+```
+
+Press **q** in the live window (or Ctrl-C in either terminal) to stop.
+
+`send_image.py` reads the board's `/stream` endpoint (the same MJPEG feed
+the web page's `<img>` tag uses) and relays each JPEG frame, unmodified,
+over a single TCP socket to `--dest`: a 4-byte big-endian length prefix
+followed by that many bytes of JPEG, repeated once per frame for as long as
+the connection stays open. That's the entire wire format — no framework, no
+serialization library — so it's easy to read, modify, or reimplement in
+another language, with or without OpenCV. Both scripts document the
+protocol again in their own docstrings.
 
 ## Configuration
 

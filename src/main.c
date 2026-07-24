@@ -28,6 +28,7 @@
  *
  *   GET /                          -> HTML control page (embedded index.html)
  *   GET /stream                    -> MJPEG live video (port HTTP_STREAM_PORT)
+ *   GET /capture                   -> one still JPEG frame (for scripts/clients)
  *   GET /camconfig?framesize=&quality= -> change resolution / JPEG quality
  *   GET /save                      -> persist current camera settings to NVS
  *   GET /scan                      -> JSON list of nearby Wi-Fi networks
@@ -36,7 +37,9 @@
  *   GET /status                    -> JSON: framesize, quality, cam_ok, net, ip,
  *                                     mdns + hotspot domain names
  *
- * A matching command-line client lives in ../python/cam.py.
+ * A matching command-line client lives in ../python/cam.py, and a minimal
+ * image-transfer sender/receiver pair lives in ../python/send_image.py and
+ * ../python/receive_image.py.
  */
 #include <string.h>
 #include <stdlib.h>
@@ -429,6 +432,27 @@ static esp_err_t root_handler(httpd_req_t *req)
     return httpd_resp_send(req, index_html_start, index_html_end - index_html_start - 1);
 }
 
+/* One still JPEG frame — for scripts/clients that just want a single image
+ * rather than the continuous /stream (see python/send_image.py). */
+static esp_err_t capture_handler(httpd_req_t *req)
+{
+    set_common_headers(req);
+    if (!s_cam_ok) {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        return httpd_resp_send(req, "camera not initialised — check the ribbon cable",
+                                HTTPD_RESP_USE_STRLEN);
+    }
+    camera_fb_t *fb = esp_camera_fb_get();
+    if (!fb) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_send(req, "capture failed", HTTPD_RESP_USE_STRLEN);
+    }
+    httpd_resp_set_type(req, "image/jpeg");
+    esp_err_t res = httpd_resp_send(req, (const char *)fb->buf, fb->len);
+    esp_camera_fb_return(fb);
+    return res;
+}
+
 static esp_err_t status_handler(httpd_req_t *req)
 {
     char essid[68];
@@ -628,7 +652,7 @@ static void start_http_server(void)
     httpd_handle_t server = NULL;
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = HTTP_PORT;
-    config.max_uri_handlers = 8;
+    config.max_uri_handlers = 10;
     config.stack_size = 8192;            /* /scan builds JSON on this stack */
     config.lru_purge_enable = true;      /* drop idle sockets, never stall  */
 
@@ -636,6 +660,7 @@ static void start_http_server(void)
 
     const httpd_uri_t routes[] = {
         { .uri = "/",          .method = HTTP_GET, .handler = root_handler },
+        { .uri = "/capture",   .method = HTTP_GET, .handler = capture_handler },
         { .uri = "/status",    .method = HTTP_GET, .handler = status_handler },
         { .uri = "/camconfig", .method = HTTP_GET, .handler = camconfig_handler },
         { .uri = "/save",      .method = HTTP_GET, .handler = save_handler },
